@@ -803,7 +803,7 @@ class Chroma(VectorStore):
 
         Returns:
             List of documents most similar to the query text and relevance score
-            in float for each. Lower score represents more similarity.
+            in float for each. 0.0 is dissimilar, 1.0 is most similar.
         """
         results = self.__query_collection(
             query_embeddings=[embedding],
@@ -812,7 +812,9 @@ class Chroma(VectorStore):
             where_document=where_document,
             **kwargs,
         )
-        return _results_to_docs_and_scores(results)
+        docs_and_scores = _results_to_docs_and_scores(results)
+        relevance_score_fn = self._select_relevance_score_fn()
+        return [(doc, relevance_score_fn(score)) for doc, score in docs_and_scores]
 
     def similarity_search_with_score(
         self,
@@ -900,6 +902,13 @@ class Chroma(VectorStore):
             )
 
         return _results_to_docs_and_vectors(results)
+
+    @staticmethod
+    def _max_inner_product_relevance_score_fn(distance: float) -> float:
+        """Normalize the distance to a score on a scale [0, 1]."""
+        # Chroma defines IP distance as (1.0 - inner_product), unlike the base class
+        # which assumes (-inner_product). We override to match Chroma's convention.
+        return 1.0 - distance
 
     def _select_relevance_score_fn(self) -> Callable[[float], float]:
         """Select the relevance score function based on collections distance metric.

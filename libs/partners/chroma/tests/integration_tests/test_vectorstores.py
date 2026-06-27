@@ -221,7 +221,7 @@ def test_chroma_with_metadatas_with_scores_using_vector() -> None:
     )
     docsearch.delete_collection()
     assert output == [
-        (Document(page_content="foo", metadata={"page": "0"}, id="id_0"), 0.0),
+        (Document(page_content="foo", metadata={"page": "0"}, id="id_0"), 1.0),
     ]
 
 
@@ -555,6 +555,80 @@ def test_chroma_with_relevance_score_custom_normalization_fn() -> None:
         (Document(page_content="bar", metadata={"page": "1"}, id="id_1"), 0.0),
         (Document(page_content="baz", metadata={"page": "2"}, id="id_2"), 0.0),
     ]
+
+
+def test_chroma_relevance_scores_spaces() -> None:
+    """Test searching with relevance score for different spaces."""
+
+    class DistinctEmbeddings(FakeEmbeddings):
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return [[1.0, 0.0] if text == "foo" else [0.0, 1.0] for text in texts]
+
+        def embed_query(self, text: str) -> list[float]:
+            return [1.0, 0.0] if text == "foo" else [0.0, 1.0]
+
+    texts = ["foo", "bar"]
+    metadatas = [{"page": str(i)} for i in range(len(texts))]
+    ids = [f"id_{i}" for i in range(len(texts))]
+    embeddings = DistinctEmbeddings()
+
+    # 1. Cosine Space
+    docsearch_cosine = Chroma.from_texts(
+        collection_name="test_cosine_collection",
+        texts=texts,
+        embedding=embeddings,
+        metadatas=metadatas,
+        ids=ids,
+        collection_metadata={"hnsw:space": "cosine"},
+    )
+    embedded_query = embeddings.embed_query("foo")
+    output_cosine = docsearch_cosine.similarity_search_by_vector_with_relevance_scores(
+        embedding=embedded_query,
+        k=1,
+    )
+    docsearch_cosine.delete_collection()
+    assert output_cosine[0][0].page_content == "foo"
+    assert output_cosine[0][0].metadata == {"page": "0"}
+    assert output_cosine[0][0].id == "id_0"
+    assert output_cosine[0][1] == pytest.approx(1.0)
+
+    # 2. L2 Space
+    docsearch_l2 = Chroma.from_texts(
+        collection_name="test_l2_collection",
+        texts=texts,
+        embedding=embeddings,
+        metadatas=metadatas,
+        ids=ids,
+        collection_metadata={"hnsw:space": "l2"},
+    )
+    output_l2 = docsearch_l2.similarity_search_by_vector_with_relevance_scores(
+        embedding=embedded_query,
+        k=1,
+    )
+    docsearch_l2.delete_collection()
+    assert output_l2[0][0].page_content == "foo"
+    assert output_l2[0][0].metadata == {"page": "0"}
+    assert output_l2[0][0].id == "id_0"
+    assert output_l2[0][1] == pytest.approx(1.0)
+
+    # 3. IP Space
+    docsearch_ip = Chroma.from_texts(
+        collection_name="test_ip_collection",
+        texts=texts,
+        embedding=embeddings,
+        metadatas=metadatas,
+        ids=ids,
+        collection_metadata={"hnsw:space": "ip"},
+    )
+    output_ip = docsearch_ip.similarity_search_by_vector_with_relevance_scores(
+        embedding=embedded_query,
+        k=1,
+    )
+    docsearch_ip.delete_collection()
+    assert output_ip[0][0].page_content == "foo"
+    assert output_ip[0][0].metadata == {"page": "0"}
+    assert output_ip[0][0].id == "id_0"
+    assert output_ip[0][1] == pytest.approx(1.0)
 
 
 def test_init_from_client(client: chromadb.ClientAPI) -> None:
